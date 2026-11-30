@@ -127,9 +127,11 @@ async def process_package_files(
 
             # Persist raw source documents before any parsing (immutable raw content).
             # A parsing/extraction failure must never roll back the raw-source insert.
+            # PDFs are persisted using their OCR text as raw_content (binary PDF is
+            # not decodable as UTF-8); markdown files use their file bytes.
             source_document_map = await storage.get_source_document_map(package_internal_id)
             for item in stored_items:
-                if item.get("file_type") != "markdown":
+                if item.get("file_type") not in ("markdown", "pdf"):
                     continue
                 item_id = str(item.get("id"))
                 if item_id in source_document_map:
@@ -137,9 +139,15 @@ async def process_package_files(
                 file_path = Path(resolved_inbox) / source_path / item["file_path"]
                 try:
                     raw_bytes = file_path.read_bytes()
-                    content = raw_bytes.decode("utf-8")
-                    encoding = "utf-8"
-                    decoding_errors = None
+                    if item.get("file_type") == "pdf":
+                        # Store OCR-extracted text as raw content for PDFs.
+                        content = item.get("ocr_text") or ""
+                        encoding = "ocr-text"
+                        decoding_errors = None
+                    else:
+                        content = raw_bytes.decode("utf-8")
+                        encoding = "utf-8"
+                        decoding_errors = None
                 except UnicodeDecodeError as e:
                     # Strict UTF-8 failed. Record the decoding error so it is
                     # surfaced on the extraction run (never silently replaced
@@ -162,11 +170,14 @@ async def process_package_files(
                     "mime_type": item.get("mime_type", "text/markdown"),
                     "encoding_detected": encoding,
                     "raw_content": content,
-                    "content_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+                    "content_sha256": hashlib.sha256(
+                        content.encode("utf-8") if item.get("file_type") == "pdf" else raw_bytes
+                    ).hexdigest(),
                     "source_metadata": {
                         "decoding_errors": decoding_errors,
                         "file_size": item.get("file_size"),
                         "file_hash": item.get("file_hash"),
+                        "ocr_text_length": len(content) if item.get("file_type") == "pdf" else None,
                     },
                 })
                 source_document_map[item_id] = str(source_doc["id"])

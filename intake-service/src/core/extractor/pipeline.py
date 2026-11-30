@@ -421,9 +421,26 @@ class ExtractionPipeline:
 
                 # Identity gate: an unclassified/price-only fragment is not a product.
                 _name = (normalized.supplier_product_name or normalized.canonical_name or "").strip()
-                if len(_name) < 3 or len(_name.split()) < 2 or (candidate.extraction_confidence or 0) < 0.4:
+                if len(_name) < 3 or len(_name.split()) < 2:
                     results["rejected_no_identity"] = results.get("rejected_no_identity", 0) + 1
                     logger.info("candidate_rejected_no_identity", name=_name, location=candidate.source_location)
+                    continue
+
+                # OCR text is often fragmented: product name and price/SKU may
+                # land on separate lines when a scanned catalog table is read
+                # linearly. Be more lenient with confidence for OCR-sourced
+                # candidates so real products from scanned catalogs are not
+                # silently dropped. Non-OCR sources keep the 0.4 threshold.
+                min_confidence = 0.2 if candidate.extraction_method == "ocr" else 0.4
+                if (candidate.extraction_confidence or 0) < min_confidence:
+                    results["rejected_no_identity"] = results.get("rejected_no_identity", 0) + 1
+                    logger.info(
+                        "candidate_rejected_low_confidence",
+                        name=_name,
+                        location=candidate.source_location,
+                        method=candidate.extraction_method,
+                        confidence=candidate.extraction_confidence,
+                    )
                     continue
 
                 if normalized.validation_errors:
