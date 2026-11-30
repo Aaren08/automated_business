@@ -335,7 +335,13 @@ class ExtractionPipeline:
                 return []  # AI workflow owns markdown; unclassified lines are never products
             return product_extractor.extract_from_markdown(parsed, file_name)
         elif file_type == "pdf":
-            return product_extractor.extract_from_pdf(parsed, file_name)
+            candidates = product_extractor.extract_from_pdf(parsed, file_name)
+            # Fall back to OCR text extraction when tables are empty
+            # (scanned PDFs have no embedded tables, only OCR text lines)
+            if not candidates and parsed.text.strip():
+                ocr_candidates = product_extractor.extract_from_ocr(parsed, file_name)
+                candidates.extend(ocr_candidates)
+            return candidates
         elif file_type == "spreadsheet":
             return product_extractor.extract_from_spreadsheet(parsed, file_name)
         elif file_type == "image":

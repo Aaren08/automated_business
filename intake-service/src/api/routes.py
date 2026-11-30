@@ -112,7 +112,7 @@ async def process_package_files(
                         "tables": parsed.tables,
                         "metadata": parsed.metadata,
                     } if not parsed.error else None,
-                    "ocr_text": parsed.text if f.file_type == "image" else None,
+                    "ocr_text": parsed.text if f.file_type in ("image", "pdf") else None,
                     "processing_status": "completed" if not parsed.error else "failed",
                     "error_message": parsed.error,
                 }
